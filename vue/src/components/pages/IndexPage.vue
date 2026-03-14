@@ -48,7 +48,7 @@
       v-if="showLeaderboard"
       :leaderboard="currentLeaderboard"
       :mode="leaderboardMode"
-      @close="() => toggleLeaderboard()"
+      @click="() => toggleLeaderboard()"
       @change-mode="(newMode) => leaderboardMode = newMode"
     />  
   </div>

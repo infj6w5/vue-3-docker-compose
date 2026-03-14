@@ -8,7 +8,7 @@
           'leaderboard-panel__tab',
           mode === 'normal' ? 'leaderboard-panel__tab--active' : ''
         ]"
-        @click="$emit('change-mode', 'normal')"
+        @click="() => $emit('change-mode', 'normal')"
       >
         Нормальный режим
       </button>
@@ -17,7 +17,7 @@
           'leaderboard-panel__tab',
           mode === 'hard' ? 'leaderboard-panel__tab--active' : ''
         ]"
-        @click="$emit('change-mode', 'hard')"
+        @click="() => $emit('change-mode', 'hard')"
       >
         Сложный режим
       </button>
