@@ -2,54 +2,256 @@
   <div class="game-page">
     <h1>Разливайка</h1>
 
-    <div class="game-panel">
-      <button class="game-button" @click="() => startNewGame()">Новая игра</button>
+    <div class="game-page__panel">
+      <button
+        class="game-page__button game-page__button--new-game"
+        @click="() => startNewGame()"
+      >
+        Новая игра
+      </button>
+      <button
+        class="game-page__button"
+        :class="hardMode ? 'game-page__button--hard' : 'game-page__button--normal'"
+        @click="() => toggleHardMode()"
+      >
+        {{ hardMode ? 'Сложный режим' : 'Нормальный режим' }}
+      </button>
       <div>Сделано ходов: {{ moves }}</div>
+    </div>
+
+    <button
+      class="game-page__button game-page__button--leaderboard"
+      @click="() => toggleLeaderboard()"
+     >
+      РЕКОРДЫ
+    </button> 
+
+    <div class="game-page__timer">
+      Время: {{ formattedTime }}
     </div>
 
     <div v-if="isWin" class="game-page__win">Победа!</div>
 
-    <div class="bottles-grid">
+    <div class="game-page__bottles-grid">
       <Bottle
         v-for="(bottle, index) in bottles"
         :key="index"
         :bottle="bottle"
         :index="index"
         :is-selected="isBottleSelected(index)"
+        :is-blocked="isBottleBlocked(index)"
         @select="() => handleBottleClick(index)"
       />
     </div>
+
+    <LeaderboardPanel
+      v-if="showLeaderboard"
+      :leaderboard="currentLeaderboard"
+      :mode="leaderboardMode"
+      @close="() => toggleLeaderboard()"
+      @change-mode="(newMode) => leaderboardMode = newMode"
+    />  
   </div>
 </template>
 
 <script>
 import Bottle from '../Bottle.vue'
-import { MAX_LAYERS, COLOR_COUNT, EMPTY_BOTTLES, BOTTLE_COUNT, COLORS } from '../game-settings.js'
+import LeaderboardPanel from '../LeaderboardPanel.vue'
+import { MAX_LAYERS, COLOR_COUNT, EMPTY_BOTTLES, BOTTLE_COUNT, COLORS, STORAGE_KEY, STORAGE_KEY_LEADERBOARD_NORMAL, STORAGE_KEY_LEADERBOARD_HARD } from '../game-settings.js'
 
 export default {
   name: 'IndexPage',
   components: {
     Bottle,
+    LeaderboardPanel
   },
   data() {
     return {
       bottles: [],
       selectedBottleIndex: null,
       moves: 0,
+      hardMode: false,
+      blockedBottleIndex: null,
       isWin: false,
+      timer: 0,
+      timerInterval: null,
+      gameStarted: false,
+      showLeaderboard: false,
+      leaderboardMode: 'normal',
+      normalLeaderboard: [],
+      hardLeaderboard: []
+    }
+  },
+  computed: {
+    formattedTime() {
+      const mins = Math.floor(this.timer / 60)
+      const secs = this.timer % 60
+      return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+    },
+    currentLeaderboard() {
+      return this.leaderboardMode === 'normal'
+        ? this.normalLeaderboard
+        : this.hardLeaderboard
     }
   },
   created() {
-    this.startNewGame()
+    this.loadGame()
+    this.loadLeaderboard()
+  },
+  beforeUnmount() {
+    this.stopTimer()
   },
   methods: {
-    startNewGame() {
+    toggleHardMode() {
+      this.hardMode = !this.hardMode
+      this.startNewGame()
+    },
+    toggleLeaderboard() {
+      this.showLeaderboard = !this.showLeaderboard
+    },
+    selectBlockedBottle() {
+      if (!this.hardMode) {
+        this.blockedBottleIndex = null
+        return
+      }
+      const availableBottles = this.bottles
+        .map((_, index) => index)
+        .filter((index) => this.bottles[index].layers.length > 0)
+
+      if (availableBottles.length > 0) {
+        const randomIndex = Math.floor(Math.random() * availableBottles.length)
+        this.blockedBottleIndex = availableBottles[randomIndex]
+      } else {
+        this.blockedBottleIndex = null
+      }
+    },
+    isBottleBlocked(index) {
+      return this.hardMode && this.blockedBottleIndex === index
+    },
+    startTimer() {
+      if (this.timerInterval) return
+      this.gameStarted = true
+      this.timerInterval = setInterval(() => {
+        this.timer += 1
+      }, 1000)
+    },
+    stopTimer() {
+      if (this.timerInterval) {
+        clearInterval(this.timerInterval)
+        this.timerInterval = null
+      }
+    },
+    resetTimer() {
+      this.stopTimer()
+      this.timer = 0
+      this.gameStarted = false
+    },
+    formatTime(seconds) {
+      const mins = Math.floor(seconds / 60)
+      const secs = seconds % 60
+      return `${mins.toString().padStart(2, "0")}: ${secs.toString().padStart(2, "0")}`
+    },
+    loadGame() {
+      const savedState = localStorage.getItem(STORAGE_KEY)
+      if (savedState) {
+        const parsedState = JSON.parse(savedState)
+        this.bottles = parsedState.bottles
+        this.moves = parsedState.moves
+        this.selectedBottleIndex = null
+        this.hardMode = parsedState.hardMode
+        this.isWin = parsedState.isWin
+        
+        if (this.hardMode && !this.isWin) {
+          this.blockedBottleIndex = parsedState.blockedBottleIndex
+        }
+
+        this.timer = parsedState.timer
+        this.gameStarted = parsedState.gameStarted
+        if (this.gameStarted && !this.isWin) {
+          this.startTimer()
+        }
+
+        return
+      }
+      this.startNewGame(false)
+    },
+    startNewGame(toSave = true) {
       const bottles = this.generateBottles()
 
       this.bottles = bottles
       this.selectedBottleIndex = null
       this.moves = 0
-      this.isWin = this.checkWin(this.bottles)
+      this.blockedBottleIndex = null
+      this.isWin = false
+
+      if (this.hardMode) {
+        this.selectBlockedBottle()
+      }
+
+      this.gameStarted = false
+      this.resetTimer()
+
+      if (toSave) {
+        localStorage.removeItem(STORAGE_KEY)
+      }
+    },
+    saveGame() {
+      const state = {
+        bottles: this.bottles,
+        moves: this.moves,
+        hardMode: this.hardMode,
+        blockedBottleIndex: this.blockedBottleIndex,
+        isWin: this.isWin,
+        timer: this.timer,
+        gameStarted: this.gameStarted
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    },
+    loadLeaderboard() {
+      const normalSaved = localStorage.getItem(STORAGE_KEY_LEADERBOARD_NORMAL)
+      const hardSaved = localStorage.getItem(STORAGE_KEY_LEADERBOARD_HARD)
+
+      if (normalSaved) {
+        this.normalLeaderboard = JSON.parse(normalSaved)
+      }
+      if (hardSaved) {
+        this.hardLeaderboard = JSON.parse(hardSaved)
+      }
+    },
+    saveLeaderboard(time) {
+      const leaderboardKey = this.hardMode
+        ? STORAGE_KEY_LEADERBOARD_HARD
+        : STORAGE_KEY_LEADERBOARD_NORMAL
+
+      const currentLeaderboard = this.hardMode
+        ? this.hardLeaderboard
+        : this.normalLeaderboard
+
+      const newRecord = {
+        time: time
+      }
+
+      const updatedLeaderboard = [...currentLeaderboard, newRecord]
+        .sort((a, b) => a.time - b.time)
+        .slice(0, 10)
+
+      if (this.hardMode) {
+        this.hardLeaderboard = updatedLeaderboard
+      } else {
+        this.normalLeaderboard = updatedLeaderboard
+      }
+
+      localStorage.setItem(leaderboardKey, JSON.stringify(updatedLeaderboard))
+    },
+    isTimeInTop10(time) {
+      const currentLeaderboard = this.hardMode
+        ? this.hardLeaderboard
+        : this.normalLeaderboard
+
+      if (currentLeaderboard.length < 10) return true
+
+      const worstTime = currentLeaderboard[currentLeaderboard.length - 1].time
+      return time < worstTime
     },
     shuffleArray(array) {
       const shuffled = [...array]
@@ -104,16 +306,25 @@ export default {
         return
       }
 
-      if (this.selectedBottleIndex === null) {
-        if (!this.bottles[index].layers.length) {
-          return
-        }
+      if (!this.gameStarted) {
+        this.startTimer()
+      }
 
+      if (this.hardMode && this.blockedBottleIndex === index) {
+        return
+      }
+
+      if (this.selectedBottleIndex === null) {
         this.selectedBottleIndex = index
         return
       }
 
       if (this.selectedBottleIndex === index) {
+        this.selectedBottleIndex = null
+        return
+      }
+
+      if (this.hardMode && this.blockedBottleIndex === index) {
         this.selectedBottleIndex = null
         return
       }
@@ -128,6 +339,19 @@ export default {
       this.moves += 1
       this.selectedBottleIndex = null
       this.isWin = this.checkWin(this.bottles)
+      
+      if (this.isWin) {
+        this.stopTimer()
+                  this.saveGame()
+        if (this.isTimeInTop10(this.timer)) {
+          this.saveLeaderboard(this.timer)
+        }
+      } else {
+        if (this.hardMode) {
+          this.selectBlockedBottle()
+        }
+        this.saveGame()
+      }
     },
     pourLayer(sourceIndex, targetIndex) {
       const sourceBottle = this.bottles[sourceIndex]
@@ -210,8 +434,8 @@ export default {
       const bottleColors = nonEmptyBottles.map((bottle) => this.getTopLayer(bottle).color)
 
       return new Set(bottleColors).size === bottleColors.length
-    },
-  },
+    }
+  }
 }
 </script>
 
@@ -224,27 +448,48 @@ export default {
     color: rgb(0, 170, 42);
     font-weight: 700;
   }
-}
+  &__panel {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
 
-.game-panel {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 16px;
-}
+  &__button {
+    color: white;
+    border-radius: 8px;
+    padding: 10px 16px;
+    cursor: pointer;
+    font-size: 16px;
+    border: 2px solid black;
 
-.game-button {
-  border: 1px solid black;
-  background: black;
-  color: white;
-  border-radius: 8px;
-  padding: 10px 16px;
-  cursor: pointer;
-}
+    &--new-game {
+      background: black;
+    }
 
-.bottles-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
+    &--hard {
+      background: rgb(150, 0, 0);
+    }
+
+    &--normal {
+      background: rgb(0, 150, 0);
+    }
+
+    &--leaderboard {
+      background: rgb(0, 100, 150);
+    }
+  }
+
+  &__timer {
+    font-size: 18px;
+    color: rgb(66, 66, 66);
+  }
+
+  &__bottles-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+  }
 }
 </style>

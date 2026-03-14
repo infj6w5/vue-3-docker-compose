@@ -2,7 +2,10 @@
   <button
     ref="bottleButton"
     class="bottle"
-    :class="{ 'bottle--selected': isSelected }"
+    :class="{
+      'bottle--selected': isSelected,
+      'bottle--blocked': isBlocked
+    }"
     @click="() => handleClick()"
   >
     <div class="bottle__layers">
@@ -27,16 +30,20 @@ export default {
   props: {
     bottle: {
       type: Object,
-      required: true,
+      required: true
     },
     index: {
       type: Number,
-      required: true,
+      required: true
     },
     isSelected: {
       type: Boolean,
-      default: false,
+      default: false
     },
+    isBlocked: {
+      type: Boolean,
+      default: false
+    }
   },
   emits: ['select'],
   methods: {
@@ -65,6 +72,12 @@ export default {
   &--selected {
     border-color: black;
     box-shadow: 0 0 4px 4px rgb(143, 143, 143);
+  }
+
+  &--blocked {
+    border-color: rgb(160, 0, 0);
+    box-shadow: 0 0 4px 4px rgb(90, 0, 0);
+    cursor: not-allowed;
   }
 
   &__layers {
